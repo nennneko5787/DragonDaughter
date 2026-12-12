@@ -1,0 +1,120 @@
+{
+  "width": 1024.0,
+  "height": 1024.0,
+  "background": null,
+  "objects": [
+    {
+      "name": "背景パネル",
+      "visible": true,
+      "locked": false,
+      "opacity": 1.0,
+      "element": {
+        "Rect": {
+          "x": 132.0,
+          "y": 322.0,
+          "w": 760.0,
+          "h": 420.0,
+          "radius": 90.0,
+          "paint": {
+            "fill": {
+              "r": 30,
+              "g": 51,
+              "b": 80,
+              "a": 255
+            },
+            "stroke": null
+          },
+          "transform": {
+            "rotation": 0.0,
+            "skew_x": 0.0,
+            "skew_y": 0.0,
+            "flip_x": false,
+            "flip_y": false
+          }
+        }
+      }
+    },
+    {
+      "name": "ロゴグループ",
+      "visible": true,
+      "locked": false,
+      "opacity": 1.0,
+      "element": {
+        "Group": {
+          "children": [
+            {
+              "name": "スター",
+              "visible": true,
+              "locked": false,
+              "opacity": 1.0,
+              "element": {
+                "Star": {
+                  "x": 402.0,
+                  "y": 130.0,
+                  "w": 220.0,
+                  "h": 220.0,
+                  "points": 5,
+                  "inner_ratio": 0.45,
+                  "paint": {
+                    "fill": {
+                      "r": 242,
+                      "g": 184,
+                      "b": 75,
+                      "a": 255
+                    },
+                    "stroke": null
+                  },
+                  "transform": {
+                    "rotation": 0.0,
+                    "skew_x": 0.0,
+                    "skew_y": 0.0,
+                    "flip_x": false,
+                    "flip_y": false
+                  }
+                }
+              }
+            },
+            {
+              "name": "ロゴタイプ",
+              "visible": true,
+              "locked": false,
+              "opacity": 1.0,
+              "element": {
+                "Text": {
+                  "x": 512.0,
+                  "y": 396.0,
+                  "content": "Dragon\nDaughter",
+                  "family": "Noto Sans CJK JP",
+                  "size": 118.0,
+                  "bold": true,
+                  "align": "Center",
+                  "color": {
+                    "r": 247,
+                    "g": 242,
+                    "b": 231,
+                    "a": 255
+                  },
+                  "wrap_width": null,
+                  "transform": {
+                    "rotation": 0.0,
+                    "skew_x": 0.0,
+                    "skew_y": 0.0,
+                    "flip_x": false,
+                    "flip_y": false
+                  }
+                }
+              }
+            }
+          ],
+          "transform": {
+            "rotation": 0.0,
+            "skew_x": 0.0,
+            "skew_y": 0.0,
+            "flip_x": false,
+            "flip_y": false
+          }
+        }
+      }
+    }
+  ]
+}

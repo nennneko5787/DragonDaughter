@@ -1,0 +1,67 @@
+name: DragonDaughter
+options:
+  bundleIdPrefix: net.nennneko5787
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    PRODUCT_NAME: DragonDaughter
+    PRODUCT_BUNDLE_IDENTIFIER: net.nennneko5787.dragondaughter
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CLANG_ENABLE_OBJC_ARC: YES
+
+targets:
+  DragonDaughter:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: DragonDaughter
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        INFOPLIST_FILE: DragonDaughter/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-ldragon_daughter"
+          - "-lc++"
+          - "-lc++abi"
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]":
+          - "$(inherited)"
+          - "$(SRCROOT)/Rust/iphoneos"
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]":
+          - "$(inherited)"
+          - "$(SRCROOT)/Rust/iphonesimulator"
+    dependencies:
+      - sdk: UIKit.framework
+      - sdk: Foundation.framework
+      - sdk: CoreFoundation.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreText.framework
+      - sdk: CoreVideo.framework
+      - sdk: QuartzCore.framework
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: IOSurface.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: Photos.framework
+      - sdk: PhotosUI.framework
+      - sdk: UniformTypeIdentifiers.framework
+
+schemes:
+  DragonDaughter:
+    build:
+      targets:
+        DragonDaughter: all
+    run:
+      config: Release
+    archive:
+      config: Release

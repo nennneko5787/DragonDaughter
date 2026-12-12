@@ -1,0 +1,242 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (x86_64)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev pkg-config
+      - name: Build
+        run: cargo build --release --locked --bin dragon-daughter
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp target/release/dragon-daughter dist/DragonDaughter
+          chmod +x dist/DragonDaughter
+          tar -C dist -czf DragonDaughter-linux-x86_64.tar.gz DragonDaughter
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DragonDaughter-linux-x86_64
+          path: DragonDaughter-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  windows:
+    name: Windows (x86_64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked --bin dragon-daughter
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/dragon-daughter.exe dist/DragonDaughter.exe
+          Compress-Archive -Path dist/DragonDaughter.exe -DestinationPath DragonDaughter-windows-x86_64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DragonDaughter-windows-x86_64
+          path: DragonDaughter-windows-x86_64.zip
+          if-no-files-found: error
+
+  macos:
+    name: macOS (universal)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build arm64
+        run: cargo build --release --locked --bin dragon-daughter --target aarch64-apple-darwin
+      - name: Build x86_64
+        run: cargo build --release --locked --bin dragon-daughter --target x86_64-apple-darwin
+      - name: Package app bundle
+        run: |
+          mkdir -p dist/DragonDaughter.app/Contents/MacOS
+          lipo -create \
+            target/aarch64-apple-darwin/release/dragon-daughter \
+            target/x86_64-apple-darwin/release/dragon-daughter \
+            -output dist/DragonDaughter.app/Contents/MacOS/DragonDaughter
+          cp packaging/macos/Info.plist dist/DragonDaughter.app/Contents/Info.plist
+          codesign --force --sign - dist/DragonDaughter.app
+          ditto -c -k --keepParent dist/DragonDaughter.app DragonDaughter-macos-universal.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DragonDaughter-macos-universal
+          path: DragonDaughter-macos-universal.zip
+          if-no-files-found: error
+
+  android:
+    name: Android (APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.9"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: android-actions/setup-android@v3
+      - name: Install Android NDK and build tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Build Rust libraries
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          cargo ndk \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            -t x86_64 \
+            --platform 24 \
+            -o android/app/src/main/jniLibs \
+            build --release --locked --lib
+      - name: Generate signing key
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/dragondaughter.keystore" \
+            -storepass dragondaughter-ci \
+            -keypass dragondaughter-ci \
+            -alias dragondaughter \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=DragonDaughter, OU=CI, O=nennneko5787, L=Tokyo, ST=Tokyo, C=JP"
+      - name: Build APK
+        working-directory: android
+        env:
+          DRAGONDAUGHTER_KEYSTORE: ${{ runner.temp }}/dragondaughter.keystore
+          DRAGONDAUGHTER_KEYSTORE_PASSWORD: dragondaughter-ci
+          DRAGONDAUGHTER_KEY_ALIAS: dragondaughter
+          DRAGONDAUGHTER_KEY_PASSWORD: dragondaughter-ci
+        run: gradle assembleRelease
+      - name: Package
+        run: |
+          mkdir -p dist
+          APK=$(find android/app/build/outputs/apk/release -type f -name "*.apk" | head -n 1)
+          test -n "$APK"
+          cp "$APK" dist/DragonDaughter-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DragonDaughter-android
+          path: dist/DragonDaughter-android.apk
+          if-no-files-found: error
+
+  ios:
+    name: iOS (unsigned IPA)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+      - name: Install xcodegen
+        run: brew install xcodegen
+      - name: Build Rust static library
+        run: |
+          cargo build --release --locked --lib --target aarch64-apple-ios
+          cargo build --release --locked --lib --target aarch64-apple-ios-sim
+          cargo build --release --locked --lib --target x86_64-apple-ios
+      - name: Stage static libraries
+        run: |
+          mkdir -p mobile/ios/Rust/iphoneos mobile/ios/Rust/iphonesimulator
+          cp target/aarch64-apple-ios/release/libdragon_daughter.a mobile/ios/Rust/iphoneos/
+          lipo -create \
+            target/aarch64-apple-ios-sim/release/libdragon_daughter.a \
+            target/x86_64-apple-ios/release/libdragon_daughter.a \
+            -output mobile/ios/Rust/iphonesimulator/libdragon_daughter.a
+      - name: Generate Xcode project
+        working-directory: mobile/ios
+        run: xcodegen generate
+      - name: Build device app
+        working-directory: mobile/ios
+        run: |
+          xcodebuild \
+            -project DragonDaughter.xcodeproj \
+            -scheme DragonDaughter \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Build simulator app
+        working-directory: mobile/ios
+        run: |
+          xcodebuild \
+            -project DragonDaughter.xcodeproj \
+            -scheme DragonDaughter \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath build/simulator \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Package IPA
+        run: |
+          mkdir -p dist/Payload
+          cp -R mobile/ios/build/device/Build/Products/Release-iphoneos/DragonDaughter.app dist/Payload/DragonDaughter.app
+          cd dist
+          zip -qry DragonDaughter-ios.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DragonDaughter-ios
+          path: DragonDaughter-ios.ipa
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - linux
+      - windows
+      - macos
+      - android
+      - ios
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

@@ -1,0 +1,11 @@
+/target
+/exports
+.dragon-daughter-autosave.0vk
+target/test-output
+/mobile/ios/Rust/
+/mobile/ios/*.xcodeproj/
+/mobile/ios/build/
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/app/src/main/jniLibs/
