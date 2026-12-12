@@ -6332,6 +6332,7 @@ mod tests {
     #[test]
     fn autosave_restores_document() {
         let mut app = test_app();
+        std::fs::create_dir_all("target/test-output").unwrap();
         app.autosave_path = PathBuf::from("target/test-output/autosave-restore.0vk");
         let _ = std::fs::remove_file(&app.autosave_path);
         app.dirty = true;
@@ -6956,6 +6957,7 @@ mod tests {
     #[test]
     fn autosaves_dirty_document() {
         let mut app = test_app();
+        std::fs::create_dir_all("target/test-output").unwrap();
         app.autosave_path = PathBuf::from("target/test-output/autosave-test.0vk");
         let _ = std::fs::remove_file(&app.autosave_path);
         app.dirty = true;
