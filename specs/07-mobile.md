@@ -20,8 +20,9 @@
 
 ### FR-MOB-004 モバイルUI
 - Status: manual
-- Acceptance: モバイルではタッチしやすい間隔・文字サイズを使い、スタジオパネルは初期状態で閉じていてツールレールから開閉できる。ピンチでキャンバスをズームできる。ファイルダイアログは画面幅に収まる。デスクトップのレイアウトと操作は変えない。
-- Implementation: `src/app.rs`, `src/filedialog.rs`, `src/platform.rs`
+- Acceptance: モバイルでは上下のセーフエリアを確保し、上部にメニュー・Undo / Redo・ドキュメント名・ズーム・オブジェクト表示切替、下部にツールドック（選択・図形・テキスト・ハンド・ズーム・画像・塗り／線・オブジェクト）を表示する。図形ツール選択中はツールドック上で四角形／楕円／星を切り替えられる。オブジェクト／プロパティは縦画面では下部シート、横画面では右パネルに表示する。メニューは1つのボタンから開く。タップで図形やテキストを配置でき、タッチを離すとドラッグプレビューやドラッグ状態が解除される。2本指のパンとピンチズームができる。デスクトップのレイアウトと操作は変えない。
+- Implementation: `src/app.rs`, `src/filedialog.rs`, `src/platform.rs`, `android/app/src/main/java/net/nennneko5787/dragondaughter/MainActivity.java`, `mobile/ios/DragonDaughter/Info.plist`
+- Tests: `app::tests::mobile_tap_places_default_shape`
 
 ### FR-MOB-005 フォントの追加と管理
 - Status: implemented

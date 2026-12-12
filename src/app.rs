@@ -180,17 +180,22 @@ pub struct EditorApp {
     previous_doc: Document,
     pointer_gesture_changed: bool,
     last_pointer_down: bool,
+    last_canvas_pointer: Option<Pos2>,
+    canvas_pointer_active: bool,
     last_change_time: f64,
     last_focus: Option<egui::Id>,
     skip_undo_record: bool,
     export_scale: u32,
     status: String,
+    status_shown: String,
+    status_time: f64,
     project_path: Option<PathBuf>,
     file_dialog: Option<FileDialog>,
     last_dir: PathBuf,
     show_shortcuts: bool,
     show_about: bool,
     show_fonts: bool,
+    show_mobile_menu: bool,
     tool: Tool,
     studio_tab: StudioTab,
     show_studio: bool,
@@ -480,17 +485,22 @@ impl EditorApp {
             redo_stack: Vec::new(),
             pointer_gesture_changed: false,
             last_pointer_down: false,
+            last_canvas_pointer: None,
+            canvas_pointer_active: false,
             last_change_time: -10.0,
             last_focus: None,
             skip_undo_record: false,
             export_scale: 2,
             status,
+            status_shown: String::new(),
+            status_time: 0.0,
             project_path: None,
             file_dialog: None,
             last_dir,
             show_shortcuts: false,
             show_about: false,
             show_fonts: false,
+            show_mobile_menu: false,
             tool: Tool::Select,
             studio_tab: StudioTab::Objects,
             show_studio: !platform::is_mobile(),
@@ -503,7 +513,7 @@ impl EditorApp {
             draw_preview: None,
             empty_pan: false,
             guides: Vec::new(),
-            show_rulers: true,
+            show_rulers: !platform::is_mobile(),
             snap_enabled: true,
             dirty: false,
             cursor_doc: None,
@@ -1595,15 +1605,15 @@ impl EditorApp {
         } else {
             vec2(0.0, -1.0)
         };
-        let rotate_handle = top_mid + direction * 26.0;
-        if (rotate_handle - screen).length() <= 10.0 {
+        let rotate_handle = top_mid + direction * rotation_handle_distance();
+        if (rotate_handle - screen).length() <= rotate_hit_radius() {
             return Some(MaskDragMode::Rotate {
                 start_angle: angle_of(center, screen),
             });
         }
         for handle in Handle::ALL {
             let handle_pos = view.point_to_screen(info.world, handle.local_point(info.mask_bounds));
-            if (handle_pos - screen).length() <= 8.0 {
+            if (handle_pos - screen).length() <= mask_handle_hit_radius() {
                 return Some(MaskDragMode::Resize(handle));
             }
         }
@@ -1723,7 +1733,7 @@ impl EditorApp {
         }
         for handle in Handle::ALL {
             let center = view.point_to_screen(info.world, handle.local_point(info.mask_bounds));
-            let rect = Rect::from_center_size(center, vec2(7.0, 7.0));
+            let rect = Rect::from_center_size(center, vec2(handle_draw_size(), handle_draw_size()));
             content.rect_filled(rect, egui::CornerRadius::ZERO, Color32::WHITE);
             content.rect_stroke(
                 rect,
@@ -1743,15 +1753,15 @@ impl EditorApp {
         } else {
             vec2(0.0, -1.0)
         };
-        let handle = top_mid + direction * 26.0;
+        let handle = top_mid + direction * rotation_handle_distance();
         content.line_segment([top_mid, handle], Stroke::new(1.0, color));
-        content.circle_filled(handle, 6.0, Color32::WHITE);
-        content.circle_stroke(handle, 6.0, Stroke::new(1.2, color));
+        content.circle_filled(handle, rotate_handle_radius(), Color32::WHITE);
+        content.circle_stroke(handle, rotate_handle_radius(), Stroke::new(1.2, color));
         content.text(
             handle,
             Align2::CENTER_CENTER,
             Icon::Rotate.glyph(),
-            icon_font(9.0),
+            icon_font(rotate_handle_radius() * 1.4),
             color,
         );
     }
@@ -1781,7 +1791,7 @@ impl EditorApp {
         if let Some((bounds, transform, resizable)) = self.selection_info() {
             let center = view.to_screen(bounds.center());
             let rotate_handle = rotation_handle_position(view, bounds, &transform);
-            if (rotate_handle - screen).length() <= 10.0
+            if (rotate_handle - screen).length() <= rotate_hit_radius()
                 && let Some(index) = self.selected
                 && let Some(object) = self.doc.objects.get(index)
             {
@@ -2889,6 +2899,14 @@ impl EditorApp {
         }
     }
 
+    fn document_name(&self) -> String {
+        self.project_path
+            .as_deref()
+            .and_then(Path::file_name)
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "名称未設定-1".to_owned())
+    }
+
     fn document_tab_bar(&mut self, ui: &mut egui::Ui) {
         Frame::NONE
             .fill(PANEL_BG)
@@ -2896,12 +2914,7 @@ impl EditorApp {
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    let name = self
-                        .project_path
-                        .as_deref()
-                        .and_then(Path::file_name)
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "名称未設定-1".to_owned());
+                    let name = self.document_name();
                     Frame::NONE
                         .fill(Color32::from_gray(0x36))
                         .corner_radius(egui::CornerRadius::same(2))
@@ -4565,6 +4578,9 @@ impl EditorApp {
         self.extra_selected.clear();
         self.texture_dirty = true;
         self.status = format!("{name} を作成しました");
+        if platform::is_mobile() && tool == Tool::Shape {
+            self.set_tool(Tool::Select);
+        }
     }
 
     fn insert_default_shape_at(&mut self, tool: Tool, point: Pos2) {
@@ -4589,6 +4605,21 @@ impl EditorApp {
             Bounds::new(point.x, point.y - size, 300.0, size),
         );
         self.set_tool(Tool::Select);
+    }
+
+    fn mobile_tap(&mut self, pointer: Pos2, view: View, canvas_rect: Rect) {
+        let doc_point = view.to_doc(pointer);
+        match self.tool {
+            Tool::Select => {
+                self.selected_child = None;
+                self.selected = self.hit_test(doc_point);
+                self.extra_selected.clear();
+            }
+            Tool::Shape => self.insert_default_shape_at(self.tool, doc_point),
+            Tool::Text => self.insert_text_at(doc_point),
+            Tool::Zoom => self.zoom_at(pointer, 1.25, canvas_rect),
+            Tool::Hand => {}
+        }
     }
 
     fn finish_draw_preview(&mut self) {
@@ -4765,8 +4796,10 @@ impl EditorApp {
     }
 
     fn canvas(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        self.document_tab_bar(ui);
-        ui.add_space(1.0);
+        if !platform::is_mobile() {
+            self.document_tab_bar(ui);
+            ui.add_space(1.0);
+        }
 
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         if rect.width() < 2.0 || rect.height() < 2.0 {
@@ -4781,7 +4814,7 @@ impl EditorApp {
         }
 
         if self.fit_pending {
-            let padding = 72.0;
+            let padding = if platform::is_mobile() { 32.0 } else { 72.0 };
             let zoom_x = (canvas_rect.width() - padding).max(50.0) / self.doc.width.max(1.0);
             let zoom_y = (canvas_rect.height() - padding).max(50.0) / self.doc.height.max(1.0);
             self.zoom = zoom_x.min(zoom_y).clamp(0.05, 8.0);
@@ -4790,9 +4823,23 @@ impl EditorApp {
             self.texture_dirty = true;
         }
 
-        let hover_pointer = response
-            .hover_pos()
+        let pointer_down = ui.input(|input| input.pointer.any_down());
+        let pointer_released = self.last_pointer_down && !pointer_down;
+        let mut hover_pointer = response
+            .interact_pointer_pos()
+            .or_else(|| response.hover_pos())
             .filter(|pointer| canvas_rect.contains(*pointer));
+        if let Some(pointer) = hover_pointer {
+            self.last_canvas_pointer = Some(pointer);
+        } else if pointer_down || pointer_released {
+            hover_pointer = self
+                .last_canvas_pointer
+                .filter(|pointer| canvas_rect.contains(*pointer));
+        }
+        if pointer_down && (hover_pointer.is_some() || response.contains_pointer()) {
+            self.canvas_pointer_active = true;
+        }
+        let canvas_release = pointer_released && self.canvas_pointer_active;
 
         if let Some(pointer) = hover_pointer {
             let scroll = ui.input(|input| input.smooth_scroll_delta.y);
@@ -4802,14 +4849,23 @@ impl EditorApp {
             }
         }
 
-        let pinch = ui.input(|input| input.zoom_delta());
-        if (pinch - 1.0).abs() > 0.001 && response.contains_pointer() {
-            let center = response
-                .interact_pointer_pos()
-                .or_else(|| response.hover_pos())
-                .unwrap_or(canvas_rect.center());
-            if canvas_rect.contains(center) {
-                self.zoom_at(center, pinch, canvas_rect);
+        if let Some(multi) = ui.input(|input| input.multi_touch())
+            && canvas_rect.contains(multi.center_pos)
+        {
+            self.pan += multi.translation_delta;
+            if (multi.zoom_delta - 1.0).abs() > 0.001 {
+                self.zoom_at(multi.center_pos, multi.zoom_delta, canvas_rect);
+            }
+        } else {
+            let pinch = ui.input(|input| input.zoom_delta());
+            if (pinch - 1.0).abs() > 0.001 && response.contains_pointer() {
+                let center = response
+                    .interact_pointer_pos()
+                    .or_else(|| response.hover_pos())
+                    .unwrap_or(canvas_rect.center());
+                if canvas_rect.contains(center) {
+                    self.zoom_at(center, pinch, canvas_rect);
+                }
             }
         }
 
@@ -4830,6 +4886,8 @@ impl EditorApp {
         self.cursor_doc = hover_pointer.map(|pointer| view.to_doc(pointer));
 
         let allow_tool_input = !space_down && hover_pointer.is_some() && !panning;
+        let was_dragging = self.drag.is_some() || self.mask_drag.is_some();
+        let was_drawing = self.draw_preview.is_some();
         if allow_tool_input {
             let pointer = hover_pointer.unwrap();
             let doc_point = view.to_doc(pointer);
@@ -4916,9 +4974,43 @@ impl EditorApp {
             }
         }
 
-        if response.drag_stopped_by(PointerButton::Primary) {
+        if platform::is_mobile()
+            && response.clicked()
+            && !allow_tool_input
+            && !space_down
+            && !panning
+            && let Some(pointer) = self
+                .last_canvas_pointer
+                .filter(|pointer| canvas_rect.contains(*pointer))
+        {
+            self.mobile_tap(pointer, view, canvas_rect);
+        }
+
+        if pointer_released {
+            if self.draw_preview.is_some() {
+                self.finish_draw_preview();
+            }
+            if platform::is_mobile()
+                && canvas_release
+                && !response.clicked()
+                && !was_dragging
+                && !was_drawing
+                && !space_down
+                && !panning
+                && let Some(pointer) = hover_pointer
+            {
+                self.mobile_tap(pointer, view, canvas_rect);
+            }
+        }
+
+        if !pointer_down {
             self.drag = None;
+            self.mask_drag = None;
             self.guides.clear();
+            self.canvas_pointer_active = false;
+            if self.draw_preview.is_some() {
+                self.finish_draw_preview();
+            }
         }
 
         let hovered = if self.tool == Tool::Select
@@ -4961,7 +5053,7 @@ impl EditorApp {
                     && let Some((bounds, transform, resizable)) = self.selection_info()
                 {
                     let rotate_handle = rotation_handle_position(view, bounds, &transform);
-                    if (rotate_handle - pointer).length() <= 10.0 {
+                    if (rotate_handle - pointer).length() <= rotate_hit_radius() {
                         cursor = CursorIcon::Grab;
                     } else if resizable
                         && let Some(handle) = hit_handle(view, bounds, &transform, pointer)
@@ -5153,7 +5245,10 @@ impl EditorApp {
             if resizable {
                 for handle in Handle::ALL {
                     let center = view.point_to_screen(matrix, handle.local_point(bounds));
-                    let handle_rect = Rect::from_center_size(center, vec2(7.0, 7.0));
+                    let handle_rect = Rect::from_center_size(
+                        center,
+                        vec2(handle_draw_size(), handle_draw_size()),
+                    );
                     content.rect_filled(handle_rect, egui::CornerRadius::ZERO, Color32::WHITE);
                     content.rect_stroke(
                         handle_rect,
@@ -5172,15 +5267,15 @@ impl EditorApp {
             } else {
                 vec2(0.0, -1.0)
             };
-            let handle = top_mid + direction * 26.0;
+            let handle = top_mid + direction * rotation_handle_distance();
             content.line_segment([top_mid, handle], Stroke::new(1.0, ACCENT));
-            content.circle_filled(handle, 6.0, Color32::WHITE);
-            content.circle_stroke(handle, 6.0, Stroke::new(1.2, ACCENT));
+            content.circle_filled(handle, rotate_handle_radius(), Color32::WHITE);
+            content.circle_stroke(handle, rotate_handle_radius(), Stroke::new(1.2, ACCENT));
             content.text(
                 handle,
                 Align2::CENTER_CENTER,
                 Icon::Rotate.glyph(),
-                icon_font(9.0),
+                icon_font(rotate_handle_radius() * 1.4),
                 ACCENT,
             );
         }
@@ -5189,60 +5284,197 @@ impl EditorApp {
         paint_rulers(&painter, rect, canvas_rect, view, hover_pointer);
     }
 
-    fn draw(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
-        #[cfg(any(target_os = "android", target_os = "ios"))]
-        self.poll_mobile_picker(&ctx);
-        let mobile = platform::is_mobile();
-        self.handle_dropped_files(&ctx);
-        self.handle_shortcuts(&ctx);
+    fn mobile_layout(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let viewport = ctx.viewport_rect();
+        let portrait = viewport.height() >= viewport.width();
+        let top_inset = if portrait { 28.0 } else { 8.0 };
+        let bottom_inset = if portrait { 16.0 } else { 8.0 };
 
-        egui::Panel::top("top_panel")
+        egui::Panel::top("mobile_top")
+            .exact_size(46.0 + top_inset)
             .frame(
                 Frame::NONE
                     .fill(PANEL_BG)
-                    .inner_margin(egui::Margin::symmetric(8, 2)),
+                    .inner_margin(egui::Margin::symmetric(6, 2)),
             )
             .show(ui, |ui| {
-                if mobile {
-                    egui::ScrollArea::horizontal()
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            egui::MenuBar::new().ui(ui, |ui| self.menu_contents(ui));
-                        });
-                } else {
-                    egui::MenuBar::new().ui(ui, |ui| self.menu_contents(ui));
-                    ui.separator();
-                    self.context_bar(ui);
-                }
+                ui.add_space(top_inset);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    if icon_button_size(ui, Icon::Menu, "メニュー", 36.0, false, true).clicked()
+                    {
+                        self.show_mobile_menu = true;
+                    }
+                    let can_undo = !self.undo_stack.is_empty();
+                    let can_redo = !self.redo_stack.is_empty();
+                    if icon_button_size(ui, Icon::Undo, "元に戻す", 32.0, false, can_undo).clicked()
+                    {
+                        self.undo();
+                    }
+                    if icon_button_size(ui, Icon::Redo, "やり直す", 32.0, false, can_redo).clicked()
+                    {
+                        self.redo();
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(self.document_name())
+                                .size(15.0)
+                                .strong()
+                                .color(TEXT_COLOR),
+                        )
+                        .truncate(),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if icon_button_size(
+                            ui,
+                            Icon::Panel,
+                            "オブジェクト",
+                            36.0,
+                            self.show_studio,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            self.show_studio = !self.show_studio;
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(format!("{:.0}%", self.zoom * 100.0))
+                                        .size(12.0)
+                                        .color(TEXT_DIM),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            self.fit_pending = true;
+                        }
+                    });
+                });
             });
 
-        egui::Panel::bottom("status")
-            .exact_size(if mobile { 30.0 } else { 24.0 })
-            .frame(
-                Frame::NONE
-                    .fill(PANEL_BG)
-                    .inner_margin(egui::Margin::symmetric(8, 2)),
-            )
-            .show(ui, |ui| self.status_bar(ui));
-
-        egui::Panel::left("tools")
-            .exact_size(if mobile { 56.0 } else { 46.0 })
-            .resizable(false)
+        let shape_row = if self.tool.is_shape() { 30.0 } else { 0.0 };
+        let dock_height = 60.0 + shape_row + bottom_inset;
+        egui::Panel::bottom("mobile_dock")
+            .exact_size(dock_height)
             .frame(Frame::NONE.fill(PANEL_BG))
-            .show(ui, |ui| self.tool_rail(ui));
+            .show(ui, |ui| {
+                ui.add_space(2.0);
+                if self.tool.is_shape() {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        for kind in ShapeKind::ALL {
+                            if ui
+                                .selectable_label(
+                                    self.shape_kind == kind,
+                                    egui::RichText::new(kind.label()).size(13.0),
+                                )
+                                .clicked()
+                            {
+                                self.shape_kind = kind;
+                            }
+                        }
+                    });
+                }
 
-        if self.show_studio {
-            let (min_size, max_size, default_size) = if mobile {
-                (240.0, 360.0, 300.0)
-            } else {
-                (280.0, 480.0, 320.0)
-            };
-            egui::Panel::right("studio")
+                egui::ScrollArea::horizontal()
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            for tool in Tool::ALL {
+                                if icon_button_size(
+                                    ui,
+                                    tool.icon(),
+                                    tool.label(),
+                                    40.0,
+                                    self.tool == tool,
+                                    true,
+                                )
+                                .on_hover_text(tool.label())
+                                .clicked()
+                                {
+                                    self.set_tool(tool);
+                                }
+                            }
+                            if icon_button_size(ui, Icon::Image, "画像を配置", 40.0, false, true)
+                                .on_hover_text("画像を配置")
+                                .clicked()
+                            {
+                                self.open_file_dialog(FileAction::ImportImage);
+                            }
+
+                            ui.vertical(|ui| {
+                                let mut fill = self
+                                    .tool_paint
+                                    .fill
+                                    .unwrap_or(Rgba::new(110, 168, 254, 255));
+                                let mut fill_color = fill.to_egui();
+                                if ui
+                                    .color_edit_button_srgba(&mut fill_color)
+                                    .on_hover_text("塗りの色")
+                                    .changed()
+                                {
+                                    fill = Rgba::from_egui(fill_color);
+                                    self.tool_paint.fill = Some(fill);
+                                }
+                                ui.label(egui::RichText::new("塗").size(9.0).color(TEXT_DIM));
+                            });
+
+                            ui.vertical(|ui| {
+                                let mut stroke = self
+                                    .tool_paint
+                                    .stroke
+                                    .map(|stroke| stroke.color)
+                                    .unwrap_or(Rgba::WHITE);
+                                let mut stroke_color = stroke.to_egui();
+                                if ui
+                                    .color_edit_button_srgba(&mut stroke_color)
+                                    .on_hover_text("線の色")
+                                    .changed()
+                                {
+                                    stroke = Rgba::from_egui(stroke_color);
+                                    let width = self
+                                        .tool_paint
+                                        .stroke
+                                        .map(|stroke| stroke.width)
+                                        .unwrap_or(4.0);
+                                    self.tool_paint.stroke = Some(StrokeStyle {
+                                        color: stroke,
+                                        width,
+                                    });
+                                }
+                                ui.label(egui::RichText::new("線").size(9.0).color(TEXT_DIM));
+                            });
+
+                            ui.vertical(|ui| {
+                                if icon_button_size(
+                                    ui,
+                                    Icon::Panel,
+                                    "オブジェクト",
+                                    40.0,
+                                    self.show_studio,
+                                    true,
+                                )
+                                .on_hover_text("オブジェクト / プロパティ")
+                                .clicked()
+                                {
+                                    self.show_studio = !self.show_studio;
+                                }
+                                ui.label(egui::RichText::new("レイヤー").size(9.0).color(TEXT_DIM));
+                            });
+                        });
+                    });
+                ui.add_space(bottom_inset);
+            });
+
+        if !portrait && self.show_studio {
+            egui::Panel::right("mobile_studio_side")
                 .resizable(true)
-                .min_size(min_size)
-                .max_size(max_size)
-                .default_size(default_size)
+                .min_size(250.0)
+                .max_size(380.0)
+                .default_size(300.0)
                 .frame(
                     Frame::NONE
                         .fill(PANEL_BG)
@@ -5253,12 +5485,159 @@ impl EditorApp {
 
         egui::CentralPanel::no_frame()
             .frame(Frame::NONE.fill(CANVAS_BG))
-            .show(ui, |ui| self.canvas(ui, &ctx));
+            .show(ui, |ui| self.canvas(ui, ctx));
+    }
+
+    fn show_mobile_menu(&mut self, ctx: &egui::Context) {
+        if !self.show_mobile_menu {
+            return;
+        }
+        let mut open = self.show_mobile_menu;
+        let width = (ctx.viewport_rect().width() - 24.0).clamp(240.0, 440.0);
+        let mut close = false;
+        egui::Window::new("メニュー")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(width)
+            .show(ctx, |ui| {
+                if ui.button("閉じる").clicked() {
+                    close = true;
+                }
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .max_height(ctx.viewport_rect().height() * 0.7)
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| self.menu_contents(ui));
+                    });
+            });
+        if close {
+            open = false;
+        }
+        self.show_mobile_menu = open;
+    }
+
+    fn show_mobile_studio(&mut self, ctx: &egui::Context) {
+        if !self.show_studio {
+            return;
+        }
+        let viewport = ctx.viewport_rect();
+        if viewport.height() < viewport.width() {
+            return;
+        }
+
+        let mut open = self.show_studio;
+        let width = (viewport.width() - 16.0).clamp(280.0, 440.0);
+        let height = (viewport.height() * 0.5).clamp(240.0, 460.0);
+        let dock = if self.tool.is_shape() { 120.0 } else { 88.0 };
+        egui::Window::new("オブジェクト / プロパティ")
+            .open(&mut open)
+            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -(dock + 6.0)])
+            .collapsible(false)
+            .resizable(true)
+            .default_size([width, height])
+            .show(ctx, |ui| self.studio_panel(ui));
+        self.show_studio = open;
+    }
+
+    fn mobile_status_toast(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|input| input.time);
+        if self.status != self.status_shown {
+            self.status_shown = self.status.clone();
+            self.status_time = now;
+        }
+        if self.status.is_empty() || now - self.status_time > 4.0 {
+            return;
+        }
+
+        let viewport = ctx.viewport_rect();
+        let dock = if self.tool.is_shape() { 120.0 } else { 88.0 };
+        egui::Area::new(egui::Id::unique("mobile_status_toast"))
+            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -(dock + 8.0)])
+            .order(egui::Order::Foreground)
+            .interactable(false)
+            .show(ctx, |ui| {
+                ui.set_max_width((viewport.width() - 32.0).max(120.0));
+                Frame::NONE
+                    .fill(PANEL_BG_ALT)
+                    .corner_radius(egui::CornerRadius::same(4))
+                    .inner_margin(egui::Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(&self.status)
+                                .size(12.0)
+                                .color(TEXT_COLOR),
+                        );
+                    });
+            });
+    }
+
+    fn draw(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        self.poll_mobile_picker(&ctx);
+        let mobile = platform::is_mobile();
+        self.handle_dropped_files(&ctx);
+        self.handle_shortcuts(&ctx);
+
+        if mobile {
+            self.mobile_layout(ui, &ctx);
+        } else {
+            egui::Panel::top("top_panel")
+                .frame(
+                    Frame::NONE
+                        .fill(PANEL_BG)
+                        .inner_margin(egui::Margin::symmetric(8, 2)),
+                )
+                .show(ui, |ui| {
+                    egui::MenuBar::new().ui(ui, |ui| self.menu_contents(ui));
+                    ui.separator();
+                    self.context_bar(ui);
+                });
+
+            egui::Panel::bottom("status")
+                .exact_size(24.0)
+                .frame(
+                    Frame::NONE
+                        .fill(PANEL_BG)
+                        .inner_margin(egui::Margin::symmetric(8, 2)),
+                )
+                .show(ui, |ui| self.status_bar(ui));
+
+            egui::Panel::left("tools")
+                .exact_size(46.0)
+                .resizable(false)
+                .frame(Frame::NONE.fill(PANEL_BG))
+                .show(ui, |ui| self.tool_rail(ui));
+
+            if self.show_studio {
+                egui::Panel::right("studio")
+                    .resizable(true)
+                    .min_size(280.0)
+                    .max_size(480.0)
+                    .default_size(320.0)
+                    .frame(
+                        Frame::NONE
+                            .fill(PANEL_BG)
+                            .inner_margin(egui::Margin::symmetric(8, 6)),
+                    )
+                    .show(ui, |ui| self.studio_panel(ui));
+            }
+
+            egui::CentralPanel::no_frame()
+                .frame(Frame::NONE.fill(CANVAS_BG))
+                .show(ui, |ui| self.canvas(ui, &ctx));
+        }
 
         self.show_shortcuts_window(&ctx);
         self.show_about_window(&ctx);
         self.show_file_dialog(&ctx);
         self.show_font_manager(&ctx);
+        if mobile {
+            self.show_mobile_menu(&ctx);
+            self.show_mobile_studio(&ctx);
+            self.mobile_status_toast(&ctx);
+        }
         self.finalize_undo(&ctx);
         self.maybe_autosave(&ctx);
     }
@@ -5272,6 +5651,7 @@ impl eframe::App for EditorApp {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Icon {
+    Menu,
     Select,
     Shape,
     Rect,
@@ -5309,6 +5689,7 @@ enum Icon {
 impl Icon {
     fn glyph(self) -> &'static str {
         match self {
+            Self::Menu => "\u{e5d2}",
             Self::Select => "\u{f82f}",
             Self::Shape => "\u{e574}",
             Self::Rect => "\u{eb54}",
@@ -5347,6 +5728,30 @@ impl Icon {
 
 fn icon_font(size: f32) -> FontId {
     crate::icons::font(size)
+}
+
+fn rotation_handle_distance() -> f32 {
+    if platform::is_mobile() { 36.0 } else { 26.0 }
+}
+
+fn handle_draw_size() -> f32 {
+    if platform::is_mobile() { 16.0 } else { 7.0 }
+}
+
+fn handle_hit_radius() -> f32 {
+    if platform::is_mobile() { 18.0 } else { 7.0 }
+}
+
+fn mask_handle_hit_radius() -> f32 {
+    if platform::is_mobile() { 18.0 } else { 8.0 }
+}
+
+fn rotate_hit_radius() -> f32 {
+    if platform::is_mobile() { 24.0 } else { 10.0 }
+}
+
+fn rotate_handle_radius() -> f32 {
+    if platform::is_mobile() { 9.0 } else { 6.0 }
 }
 
 fn icon_button_size(
@@ -5781,14 +6186,14 @@ fn rotation_handle_position(view: View, bounds: Bounds, transform: &Transform) -
     } else {
         vec2(0.0, -1.0)
     };
-    top_mid + direction * 26.0
+    top_mid + direction * rotation_handle_distance()
 }
 
 fn hit_handle(view: View, bounds: Bounds, transform: &Transform, pointer: Pos2) -> Option<Handle> {
     let matrix = transform.matrix(bounds.center());
     Handle::ALL.into_iter().find(|handle| {
         let center = view.point_to_screen(matrix, handle.local_point(bounds));
-        (center - pointer).length() <= 7.0
+        (center - pointer).length() <= handle_hit_radius()
     })
 }
 
@@ -6101,6 +6506,19 @@ mod tests {
     fn commit_before(app: &mut EditorApp, before: Document) {
         app.undo_stack.push(before);
         app.previous_doc = app.doc.clone();
+    }
+
+    #[test]
+    fn mobile_tap_places_default_shape() {
+        let mut app = test_app();
+        app.doc = Document::blank();
+        app.tool = Tool::Shape;
+        app.shape_kind = ShapeKind::Ellipse;
+        let view = unit_view();
+        let canvas = Rect::from_min_size(pos2(0.0, 0.0), vec2(1024.0, 1024.0));
+        app.mobile_tap(pos2(512.0, 512.0), view, canvas);
+        assert_eq!(app.doc.objects.len(), 1);
+        assert!(matches!(app.doc.objects[0].element, Element::Ellipse(_)));
     }
 
     #[test]
@@ -6846,7 +7264,7 @@ mod tests {
             pos2(info.mask_bounds.center().x, info.mask_bounds.y),
         );
         let direction = (top_mid - center).normalized();
-        let rotate_handle = top_mid + direction * 26.0;
+        let rotate_handle = top_mid + direction * rotation_handle_distance();
         assert!(app.begin_mask_drag(rotate_handle, view));
         assert!(app.mask_drag_to(center + vec2(100.0, 0.0), view, false));
         app.mask_drag = None;
