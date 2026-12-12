@@ -39,5 +39,5 @@
 
 ### NFR-008 クロスプラットフォームビルド
 - Status: manual
-- Acceptance: GitHub Actions の `Build` ワークフローが master への push・`v*` タグ・手動実行で、Linux (x86_64) の tar.gz、Windows (x86_64) の zip、macOS (universal) の .app zip、Android の APK、iOS の `Payload/DragonDaughter.app` を zip した .ipa を生成する。表示名は DragonDaughter、Android のパッケージ名と iOS の bundle identifier は net.nennneko5787.dragondaughter。アイコンは設定しない。`v*` タグでは GitHub Release に成果物を添付する。
+- Acceptance: GitHub Actions の `Build` ワークフローが master への push・`v*` タグ・手動実行で、Linux (x86_64) の tar.gz、Windows (x86_64) の zip、macOS (universal) の .app zip、Android の APK、iOS の `Payload/DragonDaughter.app` を zip した .ipa を生成する。表示名は DragonDaughter、Android のパッケージ名と iOS の bundle identifier は net.nennneko5787.dragondaughter。アイコンは設定しない。master への push では `preview` タグのプレリリースを作成または更新して成果物を添付し、`v*` タグでは通常の GitHub Release に成果物を添付する。
 - Implementation: `.github/workflows/build.yml`, `Cargo.toml`, `src/lib.rs`, `mobile/ios/project.yml`, `packaging/macos/Info.plist`, `android/app/build.gradle.kts`, `android/app/src/main/AndroidManifest.xml`

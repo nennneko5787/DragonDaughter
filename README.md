@@ -45,7 +45,8 @@ GitHub Actions の `.github/workflows/build.yml` が master への push、`v*` �
 - Android パッケージ名 / iOS bundle identifier: `net.nennneko5787.dragondaughter`
 - アイコンは未設定
 - デスクトップは glow（OpenGL）、Android / iOS は wgpu を使用
-- `v*` タグを push すると GitHub Release に成果物を自動添付
+- `v*` タグを push すると通常の GitHub Release に成果物を自動添付
+- master へ push すると `preview` タグの**プレリリース**を作成／更新し、最新の成果物を添付
 - Android は Gradle + cargo-ndk、iOS は XcodeGen + xcodebuild でビルド
 
 ### モバイルのファイル入出力とフォント

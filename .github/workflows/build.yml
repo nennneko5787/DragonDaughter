@@ -240,3 +240,37 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+
+  prerelease:
+    name: Preview Release
+    if: github.ref == 'refs/heads/master'
+    needs:
+      - linux
+      - windows
+      - macos
+      - android
+      - ios
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish preview pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG=preview
+          TITLE="DragonDaughter preview"
+          NOTES="master の最新ビルド: ${{ github.sha }}"
+          gh release delete "$TAG" --yes --cleanup-tag >/dev/null 2>&1 || true
+          gh release create "$TAG" \
+            --target "${{ github.sha }}" \
+            --title "$TITLE" \
+            --notes "$NOTES" \
+            --prerelease
+          gh release upload "$TAG" dist/* --clobber
