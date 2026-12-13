@@ -46,7 +46,7 @@ GitHub Actions の `.github/workflows/build.yml` が master への push、`v*` �
 - アイコンは未設定
 - デスクトップは glow（OpenGL）、Android / iOS は wgpu を使用
 - `v*` タグを push すると通常の GitHub Release に成果物を自動添付
-- master へ push すると `preview` タグの**プレリリース**を作成／更新し、最新の成果物を添付
+- master へ push するとビルドごとに `preview-<run>-<attempt>` タグの**プレリリース**を新規作成し、最新の成果物を添付（既存のプレリリースは上書きしません）
 - Android は Gradle + cargo-ndk、iOS は XcodeGen + xcodebuild でビルド
 
 ### モバイルのファイル入出力とフォント

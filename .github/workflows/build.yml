@@ -264,10 +264,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          TAG=preview
-          TITLE="DragonDaughter preview"
-          NOTES="master の最新ビルド: ${{ github.sha }}"
-          gh release delete "$TAG" --yes --cleanup-tag >/dev/null 2>&1 || true
+          TAG="preview-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          TITLE="DragonDaughter preview #${GITHUB_RUN_NUMBER}"
+          NOTES="master のビルド: ${GITHUB_SHA}"
           gh release create "$TAG" \
             --target "${{ github.sha }}" \
             --title "$TITLE" \
